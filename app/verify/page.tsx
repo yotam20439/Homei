@@ -2,12 +2,14 @@ import { redirect } from "next/navigation";
 import { getUser } from "@/lib/auth";
 import { safeNext } from "@/lib/device";
 import VerifyForm from "./VerifyForm";
+import { emailCodeRequired } from "@/lib/trust";
 import { displayLogin, isUsernameAccount } from "@/lib/username";
 import { LogoLockup } from "@/components/Logo";
 
 export default async function VerifyPage({ searchParams }: { searchParams: Promise<{ next?: string }> }) {
   const user = await getUser();
   if (!user) redirect("/login");
+  if (!emailCodeRequired()) redirect("/auth/relogin");
   const next = safeNext((await searchParams).next);
   return (
     <main className="auth">

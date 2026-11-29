@@ -8,6 +8,7 @@ import { safeNext } from "@/lib/device";
 import { codeMatches, hashCode, newCode } from "@/lib/codes";
 import { layout, sendEmail } from "@/lib/email";
 import { toLoginEmail } from "@/lib/username";
+import { emailCodeRequired, trustThisDevice } from "@/lib/trust";
 
 export type AuthState = { error?: string; info?: string; step?: "code" };
 
@@ -15,14 +16,23 @@ const Email = z.string().trim().toLowerCase().email().max(200);
 const Password = z.string().min(10, "הסיסמה צריכה להכיל לפחות 10 תווים").max(128);
 const GENERIC = "האימייל או הסיסמה שגויים.";
 
+/** After a correct password: straight in, or to the email-code step when REQUIRE_EMAIL_CODE=true. */
+async function afterPasswordOk(userId: string, nextRaw: string): Promise<never> {
+  const next = safeNext(nextRaw);
+  if (emailCodeRequired()) redirect(`/verify?next=${encodeURIComponent(next)}`);
+  await trustThisDevice(userId);
+  redirect(next);
+}
+
 export async function signIn(_: AuthState, form: FormData): Promise<AuthState> {
   const login = toLoginEmail(String(form.get("email") ?? ""));
   const password = z.string().min(1).max(128).safeParse(form.get("password"));
   if (!login || !password.success) return { error: GENERIC };
   const supabase = await createClient();
-  const { error } = await supabase.auth.signInWithPassword({ email: login, password: password.data });
+  const { data, error } = await supabase.auth.signInWithPassword({ email: login, password: password.data });
   if (error) return { error: error.status === 429 ? "יותר מדי ניסיונות. נסו שוב בעוד כמה דקות." : GENERIC };
-  redirect(`/verify?next=${encodeURIComponent(safeNext(String(form.get("next") ?? "/")))}`);
+  await afterPasswordOk(data.user.id, String(form.get("next") ?? "/"));
+  return {};
 }
 
 export async function signUp(_: AuthState, form: FormData): Promise<AuthState> {
@@ -50,7 +60,8 @@ export async function signUp(_: AuthState, form: FormData): Promise<AuthState> {
   const supabase = await createClient();
   const { error: e2 } = await supabase.auth.signInWithPassword({ email: s.data.email, password: s.data.password });
   if (e2) return { error: "החשבון נוצר. התחברו כדי להמשיך." };
-  redirect(`/verify?next=${encodeURIComponent(safeNext(String(form.get("next") ?? "/")))}`);
+  await afterPasswordOk(data.user.id, String(form.get("next") ?? "/"));
+  return {};
 }
 
 const RESET_TTL_MIN = 15;

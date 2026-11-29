@@ -1,10 +1,9 @@
 "use server";
-import { cookies, headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { getUser, isAllowedEmail } from "@/lib/auth";
 import { createAdminClient } from "@/lib/supabase/admin";
-import { DEVICE_COOKIE, randomToken, safeNext, signDevice } from "@/lib/device";
-import { env } from "@/lib/env";
+import { safeNext } from "@/lib/device";
+import { trustThisDevice } from "@/lib/trust";
 import { sendEmail, layout } from "@/lib/email";
 import { codeMatches, hashCode, newCode } from "@/lib/codes";
 
@@ -76,17 +75,6 @@ export async function verifyCode(_: VerifyState, form: FormData): Promise<Verify
   }
 
   await admin.from("verification_codes").update({ used_at: new Date().toISOString() }).eq("id", row.id);
-  const deviceId = randomToken(18);
-  const ua = (await headers()).get("user-agent")?.slice(0, 200) ?? null;
-  await admin.from("trusted_devices").insert({ id: deviceId, user_id: user.id, user_agent: ua });
-
-  const { value, maxAge } = await signDevice(env.deviceSecret(), user.id, deviceId);
-  (await cookies()).set(DEVICE_COOKIE, value, {
-    httpOnly: true,
-    secure: process.env.NODE_ENV === "production",
-    sameSite: "lax",
-    path: "/",
-    maxAge,
-  });
+  await trustThisDevice(user.id);
   redirect(safeNext(String(form.get("next") ?? "/")));
 }
